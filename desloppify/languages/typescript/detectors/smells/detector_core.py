@@ -99,27 +99,65 @@ def _find_function_start(line: str, next_lines: list[str]) -> str | None:
 def _find_opening_brace(lines: list[str], start: int, *, window: int = 5) -> tuple[int, int] | None:
     text = "\n".join(lines[start : min(start + window, len(lines))])
     opening_paren = text.find("(")
-    if opening_paren != -1:
-        depth = 0
-        closing_paren = -1
-        for pos in range(opening_paren, len(text)):
-            if text[pos] == "(":
-                depth += 1
-            elif text[pos] == ")":
-                depth -= 1
-                if depth == 0:
-                    closing_paren = pos
+    if opening_paren == -1:
+        for idx in range(start, min(start + window, len(lines))):
+            col = lines[idx].find("{")
+            if col != -1:
+                return idx, col
+        return None
+
+    depth = 0
+    closing_paren = -1
+    for pos in range(opening_paren, len(text)):
+        if text[pos] == "(":
+            depth += 1
+        elif text[pos] == ")":
+            depth -= 1
+            if depth == 0:
+                closing_paren = pos
+                break
+    if closing_paren == -1:
+        return None
+
+    pos = closing_paren + 1
+    while pos < len(text) and text[pos].isspace():
+        pos += 1
+    if text[pos : pos + 2] == "=>":
+        pos += 2
+    elif pos < len(text) and text[pos] == ":":
+        pos += 1
+        nesting = {"{": 0, "<": 0, "[": 0, "(": 0}
+        closing = {"}": "{", ">": "<", "]": "[", ")": "("}
+        type_started = False
+        while pos < len(text):
+            char = text[pos]
+            if not any(nesting.values()) and type_started:
+                if char == "{" and text[:pos].rstrip()[-1:] not in ("|", "&"):
                     break
-        if closing_paren != -1:
-            brace = text.find("{", closing_paren + 1)
-            if brace != -1:
-                before = text[:brace]
-                return start + before.count("\n"), len(before.rsplit("\n", 1)[-1])
-    for idx in range(start, min(start + window, len(lines))):
-        col = lines[idx].find("{")
-        if col != -1:
-            return idx, col
-    return None
+                if text[pos : pos + 2] == "=>":
+                    pos += 2
+                    break
+            if not char.isspace():
+                type_started = True
+            if char in nesting:
+                nesting[char] += 1
+            elif char in closing:
+                opener = closing[char]
+                nesting[opener] = max(0, nesting[opener] - 1)
+            elif not any(nesting.values()):
+                if char == "{":
+                    break
+                if text[pos : pos + 2] == "=>":
+                    pos += 2
+                    break
+            pos += 1
+
+    while pos < len(text) and text[pos].isspace():
+        pos += 1
+    if pos >= len(text) or text[pos] != "{":
+        return None
+    before = text[:pos]
+    return start + before.count("\n"), len(before.rsplit("\n", 1)[-1])
 
 
 def _find_opening_brace_line(lines: list[str], start: int, *, window: int = 5) -> int | None:

@@ -5,6 +5,7 @@ from desloppify.languages.typescript.detectors.smells.detector_core import (
 )
 from desloppify.languages.typescript.detectors.smells.detector_flow import (
     _detect_async_no_await,
+    _extract_function_body,
     _detect_empty_if_chains,
     _detect_error_no_throw,
     _detect_monster_functions,
@@ -322,6 +323,40 @@ class TestDetectAsyncNoAwait:
         counts = _make_counts()
         _detect_async_no_await(_ctx(content), counts)
         assert len(counts["async_no_await"]) == 0
+
+    def test_function_with_object_return_type_and_await(self):
+        content = "async function f(): { value: string } {\n  const x = await g();\n  return { value: x };\n}\n"
+        counts = _make_counts()
+        _detect_async_no_await(_ctx(content), counts)
+        assert len(counts["async_no_await"]) == 0
+        assert "await g()" in _extract_function_body(content.splitlines(), 0)
+
+    def test_union_object_return_type(self):
+        content = "async function f(): string | { value: string } { await g(); return { value: 'x' }; }"
+        counts = _make_counts()
+        _detect_async_no_await(_ctx(content), counts)
+        assert not counts["async_no_await"]
+        assert "await g()" in _extract_function_body(content.splitlines(), 0)
+
+    def test_multiline_return_type(self):
+        content = "async function f()\n: { value: string }\n{ const x = await g(); return { value: x }; }"
+        counts = _make_counts()
+        _detect_async_no_await(_ctx(content), counts)
+        assert not counts["async_no_await"]
+        assert "await g()" in _extract_function_body(content.splitlines(), 0)
+
+    def test_arrow_with_generic_object_return_type_and_await(self):
+        content = "const g = async (): Promise<{ ok: boolean }> => {\n  const r = await h();\n  return { ok: r };\n};\n"
+        counts = _make_counts()
+        _detect_async_no_await(_ctx(content), counts)
+        assert len(counts["async_no_await"]) == 0
+
+    def test_async_function_with_object_return_type_without_await_is_flagged(self):
+        content = "async function noAwait(): { ok: boolean } { return { ok: true }; }\n"
+        counts = _make_counts()
+        _detect_async_no_await(_ctx(content), counts)
+        assert len(counts["async_no_await"]) == 1
+        assert _extract_function_body(content.splitlines(), 0) == " return { ok: true }; "
 
     def test_multiline_typed_destructured_arrow_params_with_await(self):
         content = "const load = async (\n  { id }: { id: string }\n) => {\n  await fetch(id);\n};\n"
