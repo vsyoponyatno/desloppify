@@ -96,29 +96,54 @@ def _find_function_start(line: str, next_lines: list[str]) -> str | None:
     return None
 
 
-def _find_opening_brace_line(lines: list[str], start: int, *, window: int = 5) -> int | None:
+def _find_opening_brace(lines: list[str], start: int, *, window: int = 5) -> tuple[int, int] | None:
+    text = "\n".join(lines[start : min(start + window, len(lines))])
+    opening_paren = text.find("(")
+    if opening_paren != -1:
+        depth = 0
+        closing_paren = -1
+        for pos in range(opening_paren, len(text)):
+            if text[pos] == "(":
+                depth += 1
+            elif text[pos] == ")":
+                depth -= 1
+                if depth == 0:
+                    closing_paren = pos
+                    break
+        if closing_paren != -1:
+            brace = text.find("{", closing_paren + 1)
+            if brace != -1:
+                before = text[:brace]
+                return start + before.count("\n"), len(before.rsplit("\n", 1)[-1])
     for idx in range(start, min(start + window, len(lines))):
-        if "{" in lines[idx]:
-            return idx
+        col = lines[idx].find("{")
+        if col != -1:
+            return idx, col
     return None
+
+
+def _find_opening_brace_line(lines: list[str], start: int, *, window: int = 5) -> int | None:
+    location = _find_opening_brace(lines, start, window=window)
+    return location[0] if location is not None else None
 
 
 def _extract_function_body(
     lines: list[str], start_line: int, *, max_scan: int = 2000,
 ) -> str | None:
     """Extract the inner body text of a function starting at start_line."""
-    brace_line = _find_opening_brace_line(lines, start_line, window=5)
-    if brace_line is None:
+    location = _find_opening_brace(lines, start_line, window=5)
+    if location is None:
         return None
-    end_line = _track_brace_body(lines, brace_line, max_scan=max_scan)
+    brace_line, brace_col = location
+    scan_lines = [lines[brace_line][brace_col:]] + lines[brace_line + 1 :]
+    end_line = _track_brace_body(scan_lines, 0, max_scan=max_scan)
     if end_line is None:
         return None
-    body_text = "\n".join(lines[brace_line : end_line + 1])
-    first_brace = body_text.find("{")
+    body_text = "\n".join(scan_lines[: end_line + 1])
     last_brace = body_text.rfind("}")
-    if first_brace == -1 or last_brace == -1 or first_brace >= last_brace:
+    if last_brace == -1:
         return None
-    return body_text[first_brace + 1 : last_brace]
+    return body_text[1:last_brace]
 
 
 def _count_pattern_in_body(body: str, pattern: re.Pattern[str]) -> int:
