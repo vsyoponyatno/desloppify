@@ -317,6 +317,18 @@ def _make_counts():
 
 
 class TestDetectAsyncNoAwait:
+    def test_typed_destructured_function_params_with_await(self):
+        content = "async function load({ id }: { id: string }) {\n  await fetch(id);\n}\n"
+        counts = _make_counts()
+        _detect_async_no_await(_ctx(content), counts)
+        assert len(counts["async_no_await"]) == 0
+
+    def test_multiline_typed_destructured_arrow_params_with_await(self):
+        content = "const load = async (\n  { id }: { id: string }\n) => {\n  await fetch(id);\n};\n"
+        counts = _make_counts()
+        _detect_async_no_await(_ctx(content), counts)
+        assert len(counts["async_no_await"]) == 0
+
     def test_flags_async_without_await(self):
         content = "async function fetchData() {\n  return 1;\n}\n"
         counts = _make_counts()
